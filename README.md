@@ -13,7 +13,7 @@ runs the world and the story.
 
 - The same zombies, psychopaths, survivors, clock and story on both screens
 - Better than DR2! Your partner is a second Frank with his own level, PP, skills, clothes, even keeps his items!
-- Out of health = downed. Your partner revives you by eating food next to you (60 seconds)
+- Out of health = downed. Your partner revives you by using food on you (60 seconds)
 - Doors open when both players are at them, so you are always in the same area
 - Ride together: passenger seat in cars, back seat on the motorcycle
 - Your own story progress is kept when you join someone else's game and save
