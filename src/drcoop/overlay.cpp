@@ -54,6 +54,7 @@ SRWLOCK g_textLock = SRWLOCK_INIT;
 constexpr int kBoxes = 5;  // main, corner, partner, prompt, ping
 Box     g_boxes[kBoxes] = {{28}, {28}, {40}, {30}, {54, 8}};  // (the ping: a thin box for its corner)
 volatile bool g_hidden;  // SetHidden: draw nothing
+const char* volatile g_font = "Segoe UI";  // SetFont
 // The prompt box's anchor on screen (fractions of the width and height; x < 0: none, the box is centred).
 volatile float g_promptX = -1.0f, g_promptY = -1.0f;
 
@@ -150,7 +151,7 @@ bool RenderText(Box& box, const char* text, int screenH, uint32_t rgb)
     int pad = px / box.padDiv;
     HDC dc = CreateCompatibleDC(nullptr);
     HFONT font = CreateFontA(-px, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             ANTIALIASED_QUALITY, DEFAULT_PITCH, "Segoe UI");
+                             ANTIALIASED_QUALITY, DEFAULT_PITCH, g_font);
     HGDIOBJ oldFont = SelectObject(dc, font);
     RECT r = {0, 0, 0, 0};
     DrawTextW(dc, wtext, -1, &r, DT_CALCRECT | DT_NOPREFIX);
@@ -679,6 +680,7 @@ void Shutdown()
     g_compiler = nullptr;
 }
 
+void SetFont(const char* face) { g_font = face; }
 void SetText(const char* text) { SetBox(g_boxes[0], text); }
 void SetCornerText(const char* text) { SetBox(g_boxes[1], text); }
 void SetPartnerText(const char* text) { SetBox(g_boxes[2], text); }

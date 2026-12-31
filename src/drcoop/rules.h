@@ -631,6 +631,13 @@ inline void PickWireName(const char ini[kNameWireMax], const char* steam, char o
     memset(out, 0, kNameWireMax);
     if (from) memcpy(out, from, kNameWireMax - 1);
 }
+// The HUD's message file (messys) holds the name's message (0x3C2) where we know it: as many strings as the game's own
+// file has in each of its seven languages, a text at 0 ("Examine") and nothing in the messages around ours.
+constexpr uint32_t kHudMessages = 1410;
+inline bool NameFileKnown(uint32_t count, bool firstHasText, bool aroundEmpty)
+{
+    return count == kHudMessages && firstHasText && aroundEmpty;
+}
 inline void HeadBarName(const char* wire, size_t wireLen, const bool shown[128], char out[kHeadBarNameMax + 1])
 {
     size_t n = 0;

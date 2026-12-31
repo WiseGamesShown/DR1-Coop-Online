@@ -13,6 +13,7 @@
 #include "../common/version.h"
 #include "../net/session.h"  // winsock2.h before windows.h
 #include "overlay.h"
+#include "lang.h"
 #include "rules.h"
 #include "shot.h"
 #include "aimstub.h"
@@ -2329,6 +2330,7 @@ struct CoopSettings {
     int      bridge = 0;         // [Test] Bridge: 0 off, 1 read-only, 2 read + drive (test bridge section)
     int      pilotBridge = 0;    // [Test] PilotBridge: 0 off, 1 read-only, 2 read + drive (Pilot bridge section)
     bool     failInit = false;   // [Test] HotReloadFailInit: a live reload's CoopInit fails (every other one: rollback)
+    int      language = 0;       // [Test] Language: the game in this language, Steam's own being English (TestLanguage)
 #else
     static constexpr bool testCompanionFight = false, fairZombies = true, partnerSpawns = true, debugKeys = false,
                           failInit = false;
@@ -15609,19 +15611,35 @@ static void ArenaJeepWatch()
 // --- on-screen messages (overlay) ---
 // Short notices (6 s) plus a status line while either Frank is down.
 struct Note {
-    char     text[160];
+    char     text[400];  // (UTF-8: a Japanese letter is 3 bytes)
     uint32_t until;
 };
 static Note g_notes[3];
 
+// The game's language (lang.h) and an on-screen line in it; English until the game has set it.
+static lang::Id GameLanguage()
+{
+    const uint8_t* main = Main();
+    return main ? lang::FromGame(*reinterpret_cast<const uint32_t*>(main + lang::kGameLanguage)) : lang::Id::English;
+}
+static const char* Tr(const char* en) { return lang::For(GameLanguage(), en); }
+
+// `fmt` in English; the screen gets it in the game's language, the log in English. A %s must be its only value: that is
+// a line or a name of ours too, put in the game's language as well.
 static void NotifyV(uint32_t ms, const char* fmt, va_list ap)
 {
     Note& n = g_notes[0].until < g_notes[1].until ? (g_notes[0].until < g_notes[2].until ? g_notes[0] : g_notes[2])
                                                    : (g_notes[1].until < g_notes[2].until ? g_notes[1] : g_notes[2]);
-    vsnprintf(n.text, sizeof(n.text), fmt, ap);
+    char line[sizeof(n.text)];  // one log line: a line break on screen is "/" here
+    va_list again;
+    va_copy(again, ap);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    if (strstr(fmt, "%s")) snprintf(n.text, sizeof(n.text), Tr(fmt), Tr(va_arg(again, const char*)));
+    else vsnprintf(n.text, sizeof(n.text), Tr(fmt), again);
+    va_end(again);
     n.until = NowMs() + ms;
-    char line[sizeof(n.text)];  // one log line: a line break on screen is " / " here
-    for (size_t i = 0; i < sizeof(line); ++i) line[i] = n.text[i] == '\n' ? '/' : n.text[i];
+    for (char& c : line)
+        if (c == '\n') c = '/';
     Log("on screen: %s", line);
 }
 
@@ -19082,7 +19100,7 @@ static void SkipFrame()
         if (g_skipVote) prompt = "Waiting for partner to skip...";
         else if (g_peerState.flags & net::kStateSkipVote) prompt = "Partner waiting to skip...";
     }
-    overlay::SetCornerText(prompt);
+    overlay::SetCornerText(Tr(prompt));
 }
 
 // The partner is down or has bled out.
@@ -33552,10 +33570,10 @@ static void PartnerPanel()
     const net::PlayerState& st = g_peerState;
     char line[128];
     if (st.area != CurrentArea()) {
-        overlay::SetPartnerText(st.area != net::kAreaTitle      ? "Partner: in another area"
-                                : st.rejoin == net::kRejoinHold ? "Partner: down - rejoining from his menu"
-                                : st.rejoin                     ? "Partner: down - can rejoin from his menu"
-                                                                : "Partner: at the title screen");
+        overlay::SetPartnerText(Tr(st.area != net::kAreaTitle      ? "Partner: in another area"
+                                   : st.rejoin == net::kRejoinHold ? "Partner: down - rejoining from his menu"
+                                   : st.rejoin                     ? "Partner: down - can rejoin from his menu"
+                                                                   : "Partner: at the title screen"));
         return;
     }
     const float* me = Vec(p1, off::Pos);
@@ -33578,7 +33596,7 @@ static void PartnerPanel()
         line[0] = 0;
     } else {
         int pct = st.vitalMax > 0 ? st.vital * 100 / st.vitalMax : 0;
-        snprintf(line, sizeof(line), "Partner  %d%%  %.0f m %s", pct < 0 ? 0 : pct > 100 ? 100 : pct, dist, arrow);
+        snprintf(line, sizeof(line), Tr("Partner  %d%%  %.0f m %s"), pct < 0 ? 0 : pct > 100 ? 100 : pct, dist, arrow);
     }
     overlay::SetPartnerText(line);
 }
@@ -33587,8 +33605,8 @@ static bool ScreenPoint(const float* p, float* x, float* y);  // (the draw diagn
 
 // --- the game's own action prompts ("Talk", "Save", ... with their icon and key box) ---
 // Each frame the game lists its prompts in the object at sMain +0x20DC0: a count at +0x2E8 (at most 0x200) and 0x40
-// bytes each from +0x300: +0x00 the label's message number, +0x04 its message file (0 or 1: sMain +0x203AC bit 10, the
-// keyboard's or the controller's; 4 or 5 the item text, whose 0x78 is the vehicles' "Get in"), +0x08 flags, +0x10 the
+// bytes each from +0x300: +0x00 the label's message number, +0x04 its message file (0 or 1: sMain +0x203AC bit 10, set
+// when the game is in English; 4 or 5 the item text, whose 0x78 is the vehicles' "Get in"), +0x08 flags, +0x10 the
 // place in the world (xyzw), +0x20 and +0x30 two more vectors
 // (zero for an NPC's). The HUD (0x14032DFD0) draws each where its place is on the screen: the icon by the flags (seen in
 // the game 11-09 with [Test] PromptTest=2: 0x10 a gun, 0x20 food, 0x40 a key, 0x80 or none the yellow hand, 0x100 a door,
@@ -33719,15 +33737,18 @@ static void UpdateScreenText()
     // The ending screens (game task 14-16) show only the connection's lines (rules::OverlayLineShown): no partner panel,
     // prompt, status line or notice is drawn over them.
     const uint8_t gtMode = gt ? gt[off::GtMode] : 255;
-    char text[512] = "";
+    char text[1024] = "";  // (overlay.cpp's box holds as much)
+    overlay::SetFont(lang::Font(GameLanguage()));
     auto addAs = [&text, gtMode](rules::OverlayLine kind, const char* line) {
         if (!rules::OverlayLineShown(gtMode, kind)) return;
+        line = Tr(line);  // (a line already put together here stays as it is)
+        if (strlen(text) + strlen(line) + 2 > sizeof(text)) return;
         if (text[0]) strcat_s(text, "\n");
         strcat_s(text, line);
     };
     auto add = [&addAs](const char* line) { addAs(rules::OverlayLine::Other, line); };
     auto addLink = [&addAs](const char* line) { addAs(rules::OverlayLine::Connection, line); };
-    char line[128];
+    char line[400];  // (UTF-8: a Japanese letter is 3 bytes)
     bool partnerDown = g_netConnected && g_havePeerState && (g_peerState.flags & net::kStateDowned) &&
                        !(g_peerState.flags & net::kStateDead);
     if (!partnerDown) {
@@ -33735,7 +33756,7 @@ static void UpdateScreenText()
     } else {
         if (!partnerDownSince) partnerDownSince = now;
         uint32_t gone = now - partnerDownSince;
-        snprintf(line, sizeof(line), "Your partner is down! Bring them food (%u s)",
+        snprintf(line, sizeof(line), Tr("Your partner is down! Bring them food (%u s)"),
                  gone < kBleedOutMs ? (kBleedOutMs - gone) / 1000 : 0);
         add(line);
     }
@@ -33770,7 +33791,7 @@ static void UpdateScreenText()
     // (a guest's: at his title and for a while after it failed, as the version line; not over a game he then plays alone)
     if (g_net && g_net->state() == net::State::Failed && !versionFail &&
         rules::FailLineShown(g_joinRefused, clientTitle, now - g_joinRefusedMs)) {
-        snprintf(line, sizeof(line), "Co-op: %s", g_net->FailReason());
+        snprintf(line, sizeof(line), Tr("Co-op: %s"), Tr(g_net->FailReason()));
         addLink(line);
     }
     if (g_noPassword) addLink(rules::kNoPasswordLine);  // (either role: no session without one)
@@ -33795,9 +33816,9 @@ static void UpdateScreenText()
         const uint32_t waited = (now - g_barrierSinceMs) / 1000;
         // (the partner still in his NEW GAME intro: the owner's wording, 11-23)
         snprintf(line, sizeof(line), "%s (%u:%02u)%s",
-                 g_barrierIntro ? "Waiting for partner to finish intro..." : "Waiting for your partner to load...",
+                 Tr(g_barrierIntro ? "Waiting for partner to finish intro..." : "Waiting for your partner to load..."),
                  waited / 60, waited % 60,
-                 now - g_barrierSinceMs >= kBarrierEscHintMs ? "\nHold Esc for 3 seconds to go on without them" : "");
+                 now - g_barrierSinceMs >= kBarrierEscHintMs ? Tr("\nHold Esc for 3 seconds to go on without them") : "");
         add(line);
     }
     static uint32_t hostSaveSince;  // when "Host Save Loaded" came up at this title wait: shown 6 s (the owner, 11-19)
@@ -33815,7 +33836,7 @@ static void UpdateScreenText()
             if (now - hostSaveSince < 6000) add("Host Save Loaded");
             break;
         case rules::TitleWaitLine::Receiving:
-            snprintf(line, sizeof(line), "Connected: receiving the host's save (%u%%)", got * 100 / total);
+            snprintf(line, sizeof(line), Tr("Connected: receiving the host's save (%u%%)"), got * 100 / total);
             add(line);
             break;
         case rules::TitleWaitLine::Waiting: add("Connected: waiting for the host to load a save"); break;
@@ -33838,40 +33859,40 @@ static void UpdateScreenText()
                       : rules::RejoinHold::NotInPlay;
         // (the owner, 11-23: these lines in the style of his game-over texts; the reason on its own line, none while the
         // save is simply on its way)
-        char why[72];
-        if (total && got < total) snprintf(why, sizeof(why), "\nReceiving (%u%%)", got * 100 / total);
-        else if (!hostFresh) snprintf(why, sizeof(why), "\nHost is loading or in a cutscene");
+        char why[200];
+        if (total && got < total) snprintf(why, sizeof(why), Tr("\nReceiving (%u%%)"), got * 100 / total);
+        else if (!hostFresh) snprintf(why, sizeof(why), "%s", Tr("\nHost is loading or in a cutscene"));
         else snprintf(why, sizeof(why), "%s",
-                      hold == rules::RejoinHold::None      ? ""
-                      : hold == rules::RejoinHold::Paused  ? "\nHost has paused"
-                      : hold == rules::RejoinHold::Down    ? "\nHost is down"
-                      : hold == rules::RejoinHold::Section ? (g_peerState.area == 0xB03
-                                                                  ? "\nHost is in the final arena: you rejoin after it"
-                                                                  : "\nHost is in a cutscene")
-                                                           : "\nHost is in a cutscene, a load or a menu");
-        snprintf(line, sizeof(line), "Please wait for the host save file (%u:%02u)%s", waited / 60, waited % 60, why);
+                      Tr(hold == rules::RejoinHold::None      ? ""
+                         : hold == rules::RejoinHold::Paused  ? "\nHost has paused"
+                         : hold == rules::RejoinHold::Down    ? "\nHost is down"
+                         : hold == rules::RejoinHold::Section ? (g_peerState.area == 0xB03
+                                                                     ? "\nHost is in the final arena: you rejoin after it"
+                                                                     : "\nHost is in a cutscene")
+                                                              : "\nHost is in a cutscene, a load or a menu"));
+        snprintf(line, sizeof(line), Tr("Please wait for the host save file (%u:%02u)%s"), waited / 60, waited % 60, why);
         add(line);
     }
     if (g_waitHost) add("You died: waiting for the host's game");
     else if (g_downed && !g_bledOut && g_netConnected) {  // (the bleed-out countdown: DownedFrame's clock)
         const uint32_t gone = now - g_downedMs;
-        snprintf(line, sizeof(line), "You're down! Your partner can revive you with food (%u s)",
+        snprintf(line, sizeof(line), Tr("You're down! Your partner can revive you with food (%u s)"),
                  gone < kBleedOutMs ? (kBleedOutMs - gone + 999) / 1000 : 0u);
         add(line);
     }
     if (g_partnerFreeze && !InPauseMenu() && g_settings.role == Role::Client && !g_netConnected && g_hostGoneMs)
     {
-        snprintf(line, sizeof(line), "%s: waiting for them to come back\nPress Esc to access menu%s",
-                 g_hostLeft ? "The host left" : "Host connection lost",
-                 HostGoneEscOffered() ? "\nHold Esc for 3 seconds to return to the main menu" : "");
+        snprintf(line, sizeof(line), Tr("%s: waiting for them to come back\nPress Esc to access menu%s"),
+                 Tr(g_hostLeft ? "The host left" : "Host connection lost"),
+                 HostGoneEscOffered() ? Tr("\nHold Esc for 3 seconds to return to the main menu") : "");
         addLink(line);
     }
     else if (g_loadHolding && g_partnerFreeze && !InPauseMenu()) {  // (host: after our load, HostLoadHoldFrame)
         const uint32_t waited = g_loadHoldSinceMs ? (now - g_loadHoldSinceMs) / 1000 : 0;
         snprintf(line, sizeof(line), "%s (%u:%02u)%s",
-                 g_loadHoldIntro ? "Waiting for partner to finish intro..." : "Waiting for your partner to load in...",
+                 Tr(g_loadHoldIntro ? "Waiting for partner to finish intro..." : "Waiting for your partner to load in..."),
                  waited / 60, waited % 60,
-                 waited * 1000 >= kBarrierEscHintMs ? "\nHold Esc for 3 seconds to play on without them" : "");
+                 waited * 1000 >= kBarrierEscHintMs ? Tr("\nHold Esc for 3 seconds to play on without them") : "");
         add(line);
     }
     else if (g_partnerFreeze && !InPauseMenu() && g_hostFail == rules::HostFail::AtMenu)  // (rules::StoryFailHold)
@@ -33903,7 +33924,7 @@ static void UpdateScreenText()
         if (!ScreenPoint(over, &px, &py)) px = py = -1.0f;
     }
     overlay::SetPromptAnchor(px, py);
-    overlay::SetPromptText(prompt && !listed ? "[E]  Revive" : "");
+    overlay::SetPromptText(prompt && !listed ? Tr("[E]  Revive") : "");
     if (ending) overlay::SetPartnerText("");  // (its photo camera included)
     else PartnerPanel();
 }
@@ -36804,15 +36825,6 @@ static HeadBarSeen g_headBar = {false, "off ([Coop] HeadBar=0)", "", 0, 0, 0, fa
 
 static uint16_t MsgLetter(const uint8_t* s, int i) { return *reinterpret_cast<const uint16_t*>(s + i * 6); }
 
-static bool MsgReads(const uint8_t* s, const char* text)
-{
-    if (!s) return false;
-    int i = 0;
-    for (; text[i]; ++i)
-        if (MsgLetter(s, i) != static_cast<uint16_t>(text[i])) return false;
-    return MsgLetter(s, i) == 1;
-}
-
 // Every printable ASCII letter of the file with its first record (control records skipped).
 static void HarvestLetters(NameText& t, uint8_t** str, uint32_t count)
 {
@@ -36832,16 +36844,22 @@ static void HarvestLetters(NameText& t, uint8_t** str, uint32_t count)
 }
 
 // Message kHeadBarMsg of that file reads the partner's name as shown over his Frank (`shown`): null, or why not. The
-// file must be as we know it ("Examine" 0, "Save" 3) and the message the empty one (else it is left alone).
+// file must be as we know it (rules::NameFileKnown: the same in all seven languages) and the message the empty one
+// (else it is left alone).
 static const char* NameLabelBody(uint32_t file, const char* wire, char* shown)
 {
     NameText& t = g_nameText[file];
     uint32_t count = 0;
     uint8_t** str = MessageStrings(file, &count);
     if (!str || count <= kHeadBarMsg) return "message file not loaded";
-    if (!MsgReads(str[0], "Examine") || !MsgReads(str[3], "Save")) return "message file not as we know it";
+    const uint8_t *before = str[kHeadBarMsg - 1], *after = str[kHeadBarMsg + 1];
+    if (!str[0] || !before || !after ||
+        !rules::NameFileKnown(count, MsgLetter(str[0], 0) >= 0x20, MsgLetter(before, 0) == 1 && MsgLetter(after, 0) == 1))
+        return "message file not as we know it";
+    int end = 0;  // the end record of message 0 ("Examine")
+    while (end < 64 && MsgLetter(str[0], end) != 1) ++end;
     uint8_t* now = str[kHeadBarMsg];
-    if (!now) return "message file not as we know it";
+    if (!now || end == 64) return "message file not as we know it";
     if (now != t.mine) {
         if (MsgLetter(now, 0) != 1) return "message 0x3C2 is in use";
         t.mine = nullptr;  // (a new string array: ours again)
@@ -36860,7 +36878,7 @@ static const char* NameLabelBody(uint32_t file, const char* wire, char* shown)
         uint8_t* b = t.mine == t.buf[0] ? t.buf[1] : t.buf[0];  // the idle one
         size_t k = 0;
         for (; want[k]; ++k) memcpy(b + k * 6, t.letter[static_cast<unsigned char>(want[k])], 6);
-        memcpy(b + k * 6, str[0] + 7 * 6, 6);  // the end record, as "Examine" has it (1, 0, 0x400)
+        memcpy(b + k * 6, str[0] + end * 6, 6);  // (1, 0, 0x400)
         memset(b + (k + 1) * 6, 0, kNameBuf - (k + 1) * 6);
         InterlockedExchangePointer(reinterpret_cast<void* volatile*>(&str[kHeadBarMsg]), b);
         t.mine = b;
@@ -51327,7 +51345,7 @@ static void LeaveCoopAfterFault()
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     g_netConnected = g_havePeerState = false;
-    overlay::SetText("Co-op stopped: DR1 Coop hit an error. Save, then restart the game to play together again");
+    overlay::SetText(Tr("Co-op stopped: DR1 Coop hit an error. Save, then restart the game to play together again"));
     overlay::SetCornerText("");
     overlay::SetPromptText("");
     overlay::SetPartnerText("");
@@ -52072,6 +52090,7 @@ static void ReadSettings()
     WideCharToMultiByte(CP_UTF8, 0, script, -1, g_settings.script, sizeof(g_settings.script), nullptr, nullptr);
     if (g_settings.script[0]) Log("[Test] autopilot script: %s", g_settings.script);
     g_settings.failInit = ini::ProfileInt(L"Test", L"HotReloadFailInit", 0, ini) != 0;
+    g_settings.language = ini::ProfileInt(L"Test", L"Language", 0, ini);
     int bridge = ini::ProfileInt(L"Test", L"Bridge", 0, ini);
     g_settings.bridge = bridge < 0 ? 0 : bridge > 2 ? 2 : bridge;
     if (g_settings.bridge) {
@@ -52308,6 +52327,34 @@ static void WheelResearch()
     lastLz = lz;
 }
 
+#ifndef DRCOOP_PUBLIC
+// [Test] Language=<lang.h's number>: at its start the game compares Steam's language ("english" here) with its seven
+// names (0x1400ABB11); the wanted one's name is made "english" and English's own something else, so the game takes that
+// language with no change in Steam. Too late once the game has compared (a live reload): then it does nothing.
+static void TestLanguage()
+{
+    static const struct { int id; uintptr_t name; const char* was; } kNames[] = {
+        {1, 0x140C6A720, "japanese"}, {3, 0x140CBFEF8, "german"},  {4, 0x140CBFEE8, "french"},
+        {5, 0x140CBFF00, "spanish"},  {6, 0x140CBFEF0, "italian"}, {8, 0x140CBFF08, "russian"}};
+    constexpr uintptr_t kEnglish = 0x140CBFEE0;
+    if (!g_settings.language) return;
+    for (const auto& n : kNames) {
+        if (n.id != g_settings.language) continue;
+        uint8_t* const main = Main();
+        const uint32_t now = main ? *reinterpret_cast<uint32_t*>(main + lang::kGameLanguage) : 0;
+        if (now || strcmp(At<char>(n.name), n.was) != 0 || strcmp(At<char>(kEnglish), "english") != 0) {
+            Log("[Test] Language=%d: too late or not as expected (the game's language is %u)", n.id, now);
+            return;
+        }
+        const bool ok = LoggedWrite(At<uint8_t>(n.name), "english", 8, false, "test language: the wanted name") &&
+                        LoggedWrite(At<uint8_t>(kEnglish), "-nglish", 8, false, "test language: English's name");
+        Log("[Test] Language=%d: the game starts in %s: %s", n.id, n.was, ok ? "ok" : "FAILED");
+        return;
+    }
+    Log("[Test] Language=%d is not a language of the game", g_settings.language);
+}
+#endif
+
 // Installs every hook. frameHook: our own frame hook on the unit loop (else the loader owns that slot: HotReload=1).
 // False when the core hooks are not in (an unsupported build, or a slot not as expected).
 static bool Install(bool frameHook)
@@ -52320,6 +52367,9 @@ static bool Install(bool frameHook)
         Log("unsupported game build; DRCoop inactive");
         return false;
     }
+#ifndef DRCOOP_PUBLIC
+    TestLanguage();
+#endif
     const SlotPatch patches[] = {
         {va::PlayerVtbl, 0x00, va::PlayerDtor, reinterpret_cast<void*>(&PlayerDtorHook),
          reinterpret_cast<void**>(&g_origPlayerDtor)},

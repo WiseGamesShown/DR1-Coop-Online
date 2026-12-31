@@ -21,6 +21,8 @@ bool Install(LogFn log, WriteFn write);
 // Releases every Direct3D object and d3dcompiler_47.dll (live reload, once the hooks are off and drained).
 void Shutdown();
 
+// The font of text drawn from now on (a string literal). Safe from any thread.
+void SetFont(const char* face);
 // Text to show; lines separated by '\n'. Empty hides the box. Safe from any thread.
 void SetText(const char* text);
 void SetCornerText(const char* text);
