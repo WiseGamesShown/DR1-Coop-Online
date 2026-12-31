@@ -7,6 +7,8 @@ runs the world and the story.
 
 **You need:** the 2016 Steam version of Dead Rising on both PCs (not the Deluxe Remaster), and the same version of the mod.
 
+**Languages:** English, Japanese, French, German, Italian, Spanish and Russian
+
 ![Two players in a convertible next to the convicts' jeep in Leisure Park](.github/images/convicts.webp)
 
 ## Features
