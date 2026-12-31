@@ -7,7 +7,7 @@ runs the world and the story.
 
 **You need:** the 2016 Steam version of Dead Rising on both PCs (not the Deluxe Remaster), and the same version of the mod.
 
-![Two players fighting Larry in the meat processing area](.github/images/larry.webp)
+![Two players in a convertible next to the convicts' jeep in Leisure Park](.github/images/convicts.webp)
 
 ## Features
 
@@ -19,9 +19,9 @@ runs the world and the story.
 - Your own story progress is kept when you join someone else's game and save
 - Steam (no port forwarding) or Direct IP, encrypted with a password
 
-![Shooting the XM3 prototype tank with the mounted machine gun](.github/images/tank.webp)
+![Two players fighting Larry in the meat processing area](.github/images/larry.webp)
 
-![Two players fighting Brock on top of the tank](.github/images/brock.webp)
+![Shooting the XM3 prototype tank with the mounted machine gun](.github/images/tank.webp)
 
 ## Install
 
